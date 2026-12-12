@@ -4,9 +4,10 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#FBFAF7">
-<title>오행정령 · 나의 정령과 산책</title>
+<title>오헿 · 나의 정령과 산책</title>
 <meta name="description" content="태어난 날의 오행으로 나만의 정령을 만나고, 기운이 모자란 날 함께 산책해요.">
 <link rel="icon" href="assets/sprites/water_1.png">
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="">
 <link href="https://fonts.googleapis.com/css2?family=Gowun+Dodum&amp;family=Gowun+Batang:wght@400;700&amp;family=Gaegu:wght@400;700&amp;display=swap" rel="stylesheet">
 <style>
 body{margin:0}
@@ -38,6 +39,10 @@ input,button{font-family:inherit}
 <style>
 html,body{height:100%}
 body{background:#ECE9E2;display:flex;align-items:center;justify-content:center;min-height:100vh}
+.base-tiles{filter:grayscale(1) contrast(.85) brightness(1.06)}
+.leaflet-container{font-family:'Gowun Dodum',sans-serif;background:#EFEAE2}
+.leaflet-control-attribution{font-size:9px!important}
+.lf-me,.lf-orb{background:none;border:0}
 #app{width:390px;height:844px;position:relative;overflow:hidden;box-shadow:0 20px 60px rgba(40,40,40,.15);border-radius:28px;transform-origin:center}
 @media (max-width:430px){body{background:#FBFAF7;align-items:flex-start}#app{border-radius:0;box-shadow:none}}
 </style>
@@ -49,6 +54,7 @@ body{background:#ECE9E2;display:flex;align-items:center;justify-content:center;m
 
 <sc-if value="{{ isIntro }}" hint-placeholder-val="{{ true }}">
 <div class="fade" style="position: absolute; inset: 0">
+<div class="bt" style="position: absolute; left: 0; right: 0; top: 56px; text-align: center; font-size: 22px; letter-spacing: 2px">오헿</div>
 <div style="position: absolute; left: 0; right: 0; top: 96px; text-align: center; font-size: 13px; letter-spacing: 3px; color: #8A8F96">木 · 火 · 土 · 金 · 水</div>
 <div class="bt" style="position: absolute; left: 0; right: 0; top: 132px; text-align: center; font-size: 27px; line-height: 1.5">오행의 정령들이<br>기다리고 있어요.</div>
 <div style="position: absolute; left: 0; right: 0; top: 230px; text-align: center; font-size: 14px; line-height: 1.7; color: #6B7079">당신이 태어난 순간의 기운을 따라<br>한 정령이 곁으로 오게 돼요.</div>
@@ -126,9 +132,12 @@ body{background:#ECE9E2;display:flex;align-items:center;justify-content:center;m
 </sc-if>
 <img src="{{ spImg }}" alt="" style="position: absolute; left: {{ ghost.x }}px; top: {{ ghost.y }}px; width: {{ ghost.w }}px; height: {{ ghost.h }}px; opacity: .13; filter: grayscale(1)">
 <img src="{{ spCur }}" alt="{{ sp.name }} (지금 크기 {{ pct }}%)" class="squish" style="position: absolute; left: {{ cur.x }}px; top: {{ cur.y }}px; width: {{ cur.w }}px; height: {{ cur.h }}px; transition: all .5s">
-<div class="g" style="position: absolute; left: 0; right: 0; top: 452px; text-align: center; font-size: 19px; color: {{ sp.d }}">{{ word }}</div>
-<div style="position: absolute; left: 0; right: 0; top: 500px; bottom: 72px; border-radius: 26px 26px 0 0; background: #FFFFFF; box-shadow: 0 -6px 24px rgba(40,50,60,.06); padding: 30px 24px 18px; box-sizing: border-box; display: flex; flex-direction: column">
-<div style="position: absolute; left: 50%; top: 10px; width: 36px; height: 4px; margin-left: -18px; border-radius: 2px; background: #E3E5E8"></div>
+
+<div class="g" style="position: absolute; left: 0; right: 0; top: 420px; text-align: center; font-size: 19px; color: {{ sp.d }}">{{ word }}</div>
+<div style="position: absolute; left: 0; right: 0; top: 458px; display: flex; justify-content: center; gap: 6px; font-size: 12px; color: #5F6670">
+<sc-for list="{{ elLine }}" as="l" hint-placeholder-count="5"><span style="display: inline-flex; align-items: center; gap: 4px; font-weight: {{ l.fw }}"><span style="width: 6px; height: 6px; border-radius: 50%; background: {{ l.c }}"></span>{{ l.t }}</span><span style="color: #C9CED6">{{ l.last }}</span></sc-for>
+</div>
+<div style="position: absolute; left: 24px; right: 24px; top: 500px; bottom: 72px; border-top: 1px solid #E7E4DD; padding: 22px 0 18px; box-sizing: border-box; display: flex; flex-direction: column">
 <div style="font-size: 12px; color: #8A8F96">오늘의 운세 · {{ todayHz }}({{ todayKo }})일</div>
 <div class="g" style="font-weight: 700; font-size: 23px; margin-top: 4px">{{ fortuneTitle }}</div>
 <div style="font-size: 13px; line-height: 1.65; color: #4A4F56; margin-top: 6px">{{ fortuneText }}</div>
@@ -143,59 +152,44 @@ body{background:#ECE9E2;display:flex;align-items:center;justify-content:center;m
 <sc-for list="{{ holes }}" as="h" hint-placeholder-count="7"><div style="position: absolute; left: 16px; top: {{ h }}px; width: 16px; height: 16px; border-radius: 50%; background: #ECE7DB; box-shadow: inset 0 2px 3px rgba(0,0,0,.12)"></div></sc-for>
 <div style="position: absolute; left: 64px; top: 18px; font-size: 13px; color: #6B6F80">{{ diaryDate }}</div>
 <div class="g" style="position: absolute; left: 64px; top: 40px; font-weight: 700; font-size: 30px; line-height: 44px">{{ diaryTitle }}</div>
-<div style="position: absolute; left: 62px; top: 100px; width: 308px; height: 120px; border-radius: 14px; overflow: hidden; background: url(assets/map.webp) {{ dMapX }}px {{ dMapY }}px / {{ dMapW }}px auto no-repeat">
-<svg width="308" height="120" viewBox="0 0 308 120" aria-hidden="true" style="position: absolute; inset: 0"><line x1="{{ dRoute.x1 }}" y1="{{ dRoute.y1 }}" x2="{{ dRoute.x2 }}" y2="{{ dRoute.y2 }}" stroke="{{ sp.c }}" stroke-width="4" stroke-dasharray="2 8" stroke-linecap="round"></line><circle cx="{{ dRoute.x1 }}" cy="{{ dRoute.y1 }}" r="6" fill="#FFFFFF" stroke="#33363B" stroke-width="2"></circle></svg>
-<img src="{{ spHappy }}" alt="{{ sp.name }} (회복)" class="squish" style="position: absolute; left: {{ dEnd.x }}px; top: {{ dEnd.y }}px; width: 40px; height: 37px">
-<span style="position: absolute; right: 4px; bottom: 2px; font-size: 8px; color: #5F6670; background: rgba(255,255,255,.8); padding: 0 3px">© OpenStreetMap contributors</span>
-</div>
-<div style="position: absolute; left: 72px; top: 252px; height: 168px; border-left: 2px dashed {{ sp.c }}; opacity: .5"></div>
+<sc-if value="{{ hasRec }}" hint-placeholder-val="{{ true }}">
+<div id="dmap" data-keep="1" style="position: absolute; left: 62px; top: 100px; width: 308px; height: 120px; border-radius: 14px; overflow: hidden; background: #EFEAE2; z-index: 0"></div>
+<div style="position: absolute; left: 72px; top: 252px; height: 112px; border-left: 2px dashed {{ sp.c }}; opacity: .5"></div>
 <sc-for list="{{ timeline }}" as="t" hint-placeholder-count="4">
 <span style="position: absolute; left: 66px; top: {{ t.y }}px; width: 14px; height: 14px; border-radius: 50%; background: {{ t.dotBg }}; border: 2px solid {{ sp.c }}; box-sizing: border-box; transform: translateY(8px)"></span>
 <div style="position: absolute; left: 92px; top: {{ t.y }}px; font-size: 12px; line-height: 30px; color: #8A8F96">{{ t.t }}</div>
 <div class="g" style="position: absolute; left: 136px; top: {{ t.y }}px; width: 186px; font-size: 18px; line-height: 30px">{{ t.txt }}</div>
 <sc-if value="{{ t.src }}" hint-placeholder-val="{{ true }}"><img src="{{ t.src }}" alt="" style="position: absolute; left: 326px; top: {{ t.y }}px; width: 36px; height: 33px"></sc-if>
 </sc-for>
-<div class="g" style="position: absolute; left: 62px; top: 470px; width: 300px; font-size: 19px; line-height: 32px">{{ diaryText }}</div>
-<div style="position: absolute; left: 62px; top: 550px; font-size: 12px; color: {{ sp.d }}">{{ diaryStats }}</div>
-<button class="g" style="position: absolute; left: 64px; right: 20px; top: 676px; height: 52px; border: 2px solid #33363B; border-radius: 14px; background: linear-gradient(transparent 40%, {{ sp.soft }} 40% 85%, transparent 85%); color: #33363B; font-family: Gaegu, sans-serif; font-weight: 700; font-size: 21px; cursor: pointer">오늘 일기 쓰기 →</button>
+<div class="g" style="position: absolute; left: 62px; top: 430px; width: 300px; font-size: 19px; line-height: 32px">{{ diaryText }}</div>
+<div style="position: absolute; left: 62px; top: 510px; font-size: 12px; color: {{ sp.d }}">{{ diaryStats }}</div>
+</sc-if>
+<sc-if value="{{ noRec }}" hint-placeholder-val="{{ false }}">
+<div class="g" style="position: absolute; left: 64px; top: 120px; width: 300px; font-size: 21px; line-height: 32px">아직 산책 기록이 없어요.<br>{{ sp.name }}와 첫 산책을 다녀오면<br>여기에 길과 시간이 남아요.</div>
+<img src="{{ spImg }}" alt="" class="squish" style="position: absolute; left: 150px; top: 300px; width: 120px; height: 110px; opacity: .9">
+<button onClick="{{ goMap }}" class="g" style="position: absolute; left: 64px; right: 20px; top: 460px; height: 50px; border: 2px dashed {{ sp.c }}; border-radius: 14px; background: transparent; color: {{ sp.d }}; font-family: Gaegu, sans-serif; font-weight: 700; font-size: 20px; cursor: pointer">지도에서 산책 시작하기</button>
+</sc-if>
+<sc-if value="{{ hasRec }}" hint-placeholder-val="{{ true }}"><button class="g" style="position: absolute; left: 64px; right: 20px; top: 676px; height: 52px; border: 2px solid #33363B; border-radius: 14px; background: linear-gradient(transparent 40%, {{ sp.soft }} 40% 85%, transparent 85%); color: #33363B; font-family: Gaegu, sans-serif; font-weight: 700; font-size: 21px; cursor: pointer">오늘 일기 쓰기 →</button></sc-if>
 </div>
 </sc-if>
 
 <sc-if value="{{ tMap }}" hint-placeholder-val="{{ false }}">
 <div style="position: absolute; left: 0; top: 0; width: 390px; height: 772px; overflow: hidden; background: #EFEAE2">
-<div class="mv" style="position: absolute; left: 0; top: 0; width: 1536px; height: 1792px; transform-origin: 0 0; transform: translate({{ mapTx }}px, {{ mapTy }}px) scale({{ mapK }})">
-<img src="assets/map.webp" alt="서울 중구·종로구 일대 지도" style="width: 1536px; height: 1792px; display: block; filter: saturate(.55) brightness(1.04)">
-</div>
-<svg width="390" height="772" viewBox="0 0 390 772" aria-hidden="true" style="position: absolute; inset: 0">
-<line x1="{{ route.x1 }}" y1="{{ route.y1 }}" x2="{{ route.x2 }}" y2="{{ route.y2 }}" stroke="{{ sp.c }}" stroke-width="4" stroke-dasharray="1 9" stroke-linecap="round"></line>
-<line x1="{{ route.x1 }}" y1="{{ route.y1 }}" x2="{{ route.ux }}" y2="{{ route.uy }}" stroke="{{ sp.c }}" stroke-width="5" stroke-linecap="round" opacity=".45"></line>
-</svg>
-<sc-for list="{{ mapOrbs }}" as="o" hint-placeholder-count="8">
-<div class="tr" style="position: absolute; left: {{ o.x }}px; top: {{ o.y }}px; width: 0; height: 0">
-<div class="glow" style="position: absolute; left: -{{ o.r }}px; top: -{{ o.r }}px; width: {{ o.d }}px; height: {{ o.d }}px; border-radius: 50%; background: radial-gradient(circle, #FFFFFF 0 18%, {{ o.c }} 46%, rgba(255,255,255,0) 72%); box-shadow: 0 0 18px 6px {{ o.g }}; animation-delay: {{ o.dl }}s"></div>
-<span style="position: absolute; left: -60px; top: {{ o.r }}px; width: 120px; text-align: center; font-size: 11px; text-shadow: 0 0 3px #FFFFFF, 0 0 3px #FFFFFF, 0 0 3px #FFFFFF">{{ o.n }}</span>
-</div>
-</sc-for>
-<div class="tr" style="position: absolute; left: {{ target.x }}px; top: {{ target.y }}px; width: 0; height: 0"><div class="ring" style="position: absolute; left: -44px; top: -44px; width: 88px; height: 88px; border-radius: 50%; border: 2px solid {{ sp.c }}"></div></div>
-<div class="tr" style="position: absolute; left: {{ user.x }}px; top: {{ user.y }}px; width: 0; height: 0">
-<div style="position: absolute; left: -15px; top: -5px; width: 30px; height: 10px; border-radius: 50%; background: rgba(60,50,40,.18)"></div>
-<div class="{{ anim }}" style="position: absolute; left: -34px; top: -58px; width: 68px; height: 62px"><img src="{{ marker }}" alt="나의 위치 · {{ sp.name }}" style="width: 68px; height: 62px; transform: scale({{ mscale }}); transform-origin: 50% 100%; transition: transform .5s"></div>
-<div style="position: absolute; left: {{ talkDx }}px; top: -94px; width: 160px; display: flex; justify-content: center"><span style="padding: 5px 10px; border-radius: 12px; background: #FFFFFF; border: 1px solid #E7E4DD; font-size: 12px; white-space: nowrap">{{ talk }}</span></div>
-</div>
-<div style="position: absolute; left: 16px; top: 20px; padding: 7px 12px; border-radius: 999px; background: rgba(255,255,255,.94); border: 1px solid #E7E4DD; font-size: 12px; display: flex; align-items: center; gap: 6px"><span style="width: 8px; height: 8px; border-radius: 50%; background: {{ sp.c }}"></span>{{ sp.ko }} 기운 명소만 크게 보여요</div>
-<button onClick="{{ resetWalk }}" aria-label="처음으로" style="position: absolute; right: 16px; top: 16px; width: 40px; height: 40px; border-radius: 50%; border: 1px solid #E7E4DD; background: rgba(255,255,255,.94); cursor: pointer"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#33363B" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M4 12a8 8 0 1 0 2.5-5.8M4 4v4h4"></path></svg></button>
-<div style="position: absolute; left: 16px; top: 60px; display: flex; gap: 10px; padding: 6px 10px; border-radius: 999px; background: rgba(255,255,255,.94); border: 1px solid #E7E4DD; font-size: 11px; color: #6B7079">
+<div id="lmap" data-keep="1" style="position: absolute; inset: 0; z-index: 0"></div>
+<div style="position: absolute; left: 16px; top: 20px; padding: 7px 12px; border-radius: 999px; background: rgba(255,255,255,.94); border: 1px solid #E7E4DD; font-size: 12px; display: flex; align-items: center; gap: 6px; z-index: 500"><span style="width: 8px; height: 8px; border-radius: 50%; background: {{ mapEl.c }}"></span>{{ mapEl.ko }} 기운 명소만 이름이 보여요</div>
+<button onClick="{{ recenter }}" aria-label="내 위치로" style="position: absolute; right: 16px; top: 16px; width: 40px; height: 40px; border-radius: 50%; border: 1px solid #E7E4DD; background: rgba(255,255,255,.94); cursor: pointer; z-index: 500"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#33363B" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="4"></circle><path d="M12 2v3M12 19v3M2 12h3M19 12h3"></path></svg></button>
+<button onClick="{{ resetWalk }}" aria-label="산책 그만하기" style="position: absolute; right: 16px; top: 64px; width: 40px; height: 40px; border-radius: 50%; border: 1px solid #E7E4DD; background: rgba(255,255,255,.94); cursor: pointer; z-index: 500"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#33363B" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M4 12a8 8 0 1 0 2.5-5.8M4 4v4h4"></path></svg></button>
+<div style="position: absolute; left: 16px; top: 60px; display: flex; gap: 10px; padding: 6px 10px; border-radius: 999px; background: rgba(255,255,255,.94); border: 1px solid #E7E4DD; font-size: 11px; color: #6B7079; z-index: 500">
 <sc-for list="{{ legend }}" as="l" hint-placeholder-count="5"><span style="display: flex; align-items: center; gap: 4px"><span style="width: 8px; height: 8px; border-radius: 50%; background: {{ l.c }}; box-shadow: 0 0 6px 1px {{ l.c }}"></span>{{ l.t }}</span></sc-for>
 </div>
 <sc-if value="{{ toast }}" hint-placeholder-val="{{ false }}">
-<div class="fade" style="position: absolute; left: 40px; right: 40px; top: 104px; padding: 10px 14px; border-radius: 14px; background: rgba(51,54,59,.9); color: #FFFFFF; font-size: 13px; text-align: center">{{ toast }}</div>
+<div class="fade" style="position: absolute; left: 30px; right: 30px; top: 104px; padding: 10px 14px; border-radius: 14px; background: rgba(51,54,59,.9); color: #FFFFFF; font-size: 13px; text-align: center; z-index: 600">{{ toast }}</div>
 </sc-if>
-<span style="position: absolute; left: 10px; bottom: 196px; font-size: 9px; color: #6B7079; background: rgba(255,255,255,.8); padding: 1px 5px; border-radius: 4px">© OpenStreetMap contributors</span>
-<div style="position: absolute; left: 12px; right: 12px; bottom: 12px; padding: 16px 18px; border-radius: 20px; background: #FFFFFF; border: 1px solid #E7E4DD; box-shadow: 0 6px 20px rgba(51,54,59,.08)">
-<div style="font-size: 12px; color: #8A8F96">{{ sheet.kicker }}</div>
-<div style="display: flex; justify-content: space-between; align-items: baseline; margin-top: 2px"><span class="bt" style="font-size: 20px">{{ sheet.title }}</span><span style="font-size: 12px; color: #6B7079">{{ sheet.side }}</span></div>
-<div style="height: 6px; margin-top: 12px; border-radius: 3px; background: #EFECE5; overflow: hidden"><div style="width: {{ sheet.pct }}%; height: 100%; border-radius: 3px; background: {{ sp.c }}; transition: width .3s linear"></div></div>
-<div style="display: flex; justify-content: space-between; margin-top: 6px; font-size: 12px; color: #6B7079"><span>{{ sheet.left }}</span><span>{{ sheet.right }}</span></div>
+<div style="position: absolute; left: 12px; right: 12px; bottom: 12px; padding: 16px 18px; border-radius: 20px; background: #FFFFFF; border: 1px solid #E7E4DD; box-shadow: 0 6px 20px rgba(51,54,59,.08); z-index: 500">
+<div style="display: flex; justify-content: space-between; font-size: 12px; color: #8A8F96"><span>{{ sheet.kicker }}</span><sc-if value="{{ sheet.link }}" hint-placeholder-val="{{ false }}"><button onClick="{{ sheet.linkAct }}" style="border: 0; background: none; padding: 0; font-size: 12px; color: {{ sp.d }}; text-decoration: underline; cursor: pointer">{{ sheet.link }}</button></sc-if></div>
+<div style="display: flex; justify-content: space-between; align-items: baseline; gap: 10px; margin-top: 2px"><span class="bt" style="font-size: 20px; line-height: 1.35">{{ sheet.title }}</span><span style="font-size: 12px; color: #6B7079; white-space: nowrap">{{ sheet.side }}</span></div>
+<div style="height: 6px; margin-top: 12px; border-radius: 3px; background: #EFECE5; overflow: hidden"><div style="width: {{ sheet.pct }}%; height: 100%; border-radius: 3px; background: {{ mapEl.c }}; transition: width .5s linear"></div></div>
+<div style="display: flex; justify-content: space-between; gap: 8px; margin-top: 6px; font-size: 12px; color: #6B7079"><span>{{ sheet.left }}</span><span>{{ sheet.right }}</span></div>
 <sc-if value="{{ sheet.btn }}" hint-placeholder-val="{{ true }}">
 <button onClick="{{ sheet.act }}" style="width: 100%; height: 48px; margin-top: 12px; border: 0; border-radius: 24px; background: {{ sp.soft }}; color: {{ sp.d }}; font-family: inherit; font-size: 15px; cursor: pointer">{{ sheet.btn }}</button>
 </sc-if>
@@ -222,21 +216,18 @@ body{background:#ECE9E2;display:flex;align-items:center;justify-content:center;m
 </div>
 </sc-for>
 </div>
-<div style="margin-top: 12px; padding: 10px 14px; border-radius: 12px; background: #F3F1EC; font-size: 13px; line-height: 1.6"><b>한 줄 정리</b> · 나를 나타내는 글자는 태어난 날 위칸의 {{ dmName }}이에요.</div>
+<div style="margin-top: 12px; padding: 10px 14px; border-radius: 12px; background: #F3F1EC; font-size: 13px; line-height: 1.6"><b>한 줄 정리</b> · 나를 나타내는 글자는 태어난 날 위칸의 {{ dmName }}이에요. 나머지 일곱 글자는 이 글자와의 관계로 읽어요.</div>
+<sc-if value="{{ sj.timeNote }}" hint-placeholder-val="{{ false }}"><div style="margin-top: 8px; font-size: 12px; color: #C0392B">{{ sj.timeNote }}</div></sc-if>
 
-<div style="margin-top: 34px; font-size: 13px; font-weight: 700">오행 개수</div>
+<div style="margin-top: 38px; display: flex; align-items: baseline; gap: 8px"><span style="font-size: 11px; color: {{ sp.d }}">01</span><span style="font-size: 15px; font-weight: 700">오행 개수</span></div>
 <div style="margin-top: 12px; display: flex; flex-direction: column; gap: 10px">
 <sc-for list="{{ countBars }}" as="c" hint-placeholder-count="5">
 <div style="display: flex; align-items: center; gap: 10px; font-size: 12px"><span style="width: 44px; color: {{ c.tc }}">{{ c.t }}</span><div style="flex: 1; height: 8px; border-radius: 4px; background: #EFECE5; overflow: hidden"><div style="width: {{ c.w }}%; height: 100%; border-radius: 4px; background: {{ c.c }}"></div></div><span style="width: 24px; text-align: right; color: {{ c.tc }}">{{ c.n }}</span></div>
 </sc-for>
 </div>
-<div style="margin-top: 12px; font-size: 13px; line-height: 1.6; color: #4A4F56">{{ balTxt }}</div>
+<div style="margin-top: 12px; padding: 10px 14px; border-radius: 12px; background: #F3F1EC; font-size: 13px; line-height: 1.6"><b>한 줄 정리</b> · {{ balTxt }}</div>
 
-<div style="margin-top: 34px; font-size: 13px; font-weight: 700">타고난 그릇</div>
-<div style="margin-top: 10px; font-size: 14px; line-height: 1.75">{{ bowl }}</div>
-<div style="margin-top: 8px; font-size: 13px; line-height: 1.7; color: #4A4F56">{{ strongTxt }} 온도로 보면 {{ tempTxt }}</div>
-
-<div style="margin-top: 34px; font-size: 13px; font-weight: 700">나에게 필요한 기운</div>
+<div style="margin-top: 38px; display: flex; align-items: baseline; gap: 8px"><span style="font-size: 11px; color: {{ sp.d }}">02</span><span style="font-size: 15px; font-weight: 700">나에게 필요한 기운</span></div>
 <div style="margin-top: 10px; border-top: 1px solid #E7E4DD">
 <sc-for list="{{ useRows }}" as="u" hint-placeholder-count="3">
 <div style="display: flex; gap: 12px; padding: 12px 0; border-bottom: 1px solid #E7E4DD">
@@ -249,22 +240,93 @@ body{background:#ECE9E2;display:flex;align-items:center;justify-content:center;m
 <div style="margin-top: 8px; display: grid; grid-template-columns: 1fr 1fr; gap: 8px">
 <sc-for list="{{ habits }}" as="h" hint-placeholder-count="4"><div style="padding: 10px 12px; border-radius: 12px; background: {{ Y.soft }}; font-size: 12px; line-height: 1.5"><div style="color: {{ Y.d }}; font-size: 11px">{{ h.t }}</div>{{ h.v }}</div></sc-for>
 </div>
+<div style="margin-top: 14px; font-size: 12px; color: #8A8F96">행운 정보</div>
+<div style="margin-top: 8px; display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 8px">
+<sc-for list="{{ sj.luck }}" as="k" hint-placeholder-count="6"><div style="padding: 10px; border-radius: 12px; border: 1px solid #E7E4DD; font-size: 12px; line-height: 1.45"><div style="color: #8A8F96; font-size: 10px">{{ k.k }}</div><div style="margin-top: 2px; color: {{ k.tc }}">{{ k.v }}</div></div></sc-for>
+</div>
 <div style="margin-top: 12px; padding: 10px 14px; border-radius: 12px; background: #F3F1EC; font-size: 13px; line-height: 1.6"><b>한 줄 정리</b> · {{ Y.ko }}({{ Y.hz }}) 기운이 {{ nick }}님의 보약이에요. {{ Y.place }}이 잘 맞아요.</div>
 
-<div style="margin-top: 34px; font-size: 13px; font-weight: 700">올해와 내년</div>
+<sc-if value="{{ sajuLocked }}" hint-placeholder-val="{{ true }}">
+<div style="margin-top: 38px; padding: 26px 20px 22px; border-radius: 20px; border: 1.5px dashed {{ Y.c }}; background: {{ Y.soft }}; text-align: center">
+<img src="{{ spImg }}" alt="" class="squish" style="width: 84px; height: 78px">
+<div class="bt" style="margin-top: 8px; font-size: 19px; line-height: 1.45">더 깊은 사주는<br>{{ Y.ko }} 기운 속에 숨어 있어요</div>
+<div style="margin-top: 10px; font-size: 13px; line-height: 1.7; color: #4A4F56">{{ sp.name }}를 데리고 {{ Y.ko }}({{ Y.hz }}) 기운이 있는 곳에서<br><b>30분</b> 머물면 열려요.</div>
+<div style="margin-top: 12px; display: flex; flex-wrap: wrap; justify-content: center; gap: 6px">
+<sc-for list="{{ lockList }}" as="t" hint-placeholder-count="6"><span style="padding: 4px 10px; border-radius: 999px; background: #FFFFFF; font-size: 11px; color: #6B7079">{{ t }}</span></sc-for>
+</div>
+<button onClick="{{ sajuWalk }}" style="width: 100%; height: 48px; margin-top: 18px; border: 0; border-radius: 24px; background: {{ Y.c }}; color: #FFFFFF; font-family: inherit; font-size: 15px; cursor: pointer">{{ lockBtn }}</button>
+</div>
+</sc-if>
+<sc-if value="{{ sajuOpen }}" hint-placeholder-val="{{ false }}">
+<div style="margin-top: 30px; padding: 10px 14px; border-radius: 12px; background: {{ Y.soft }}; color: {{ Y.d }}; font-size: 12px; text-align: center">열린 사주 · {{ sajuAtTxt }}</div>
+<div style="margin-top: 38px; display: flex; align-items: baseline; gap: 8px"><span style="font-size: 11px; color: {{ sp.d }}">03</span><span style="font-size: 15px; font-weight: 700">글자마다 맡은 역할 (십신)</span></div><div style="margin-top: 8px; font-size: 13px; line-height: 1.75; color: #4A4F56">내 글자(태어난 날 위칸)를 기준으로, 다른 글자들이 나에게 어떤 역할을 하는지 보여줘요.</div>
+<div style="margin-top: 10px; border-top: 1px solid #E7E4DD">
+<sc-for list="{{ sj.tgRows }}" as="r" hint-placeholder-count="7">
+<div style="display: flex; align-items: center; gap: 12px; padding: 10px 0; border-bottom: 1px solid #E7E4DD; font-size: 12px">
+<span class="bt" style="width: 26px; font-size: 22px; color: {{ r.c }}; text-align: center">{{ r.hz }}</span>
+<div style="flex: 1"><div style="color: #8A8F96; font-size: 11px">{{ r.pos }} · {{ r.rd }}</div><div style="margin-top: 2px"><b>{{ r.tg }}</b> · {{ r.mean }}</div></div>
+<span style="font-size: 11px; color: #6B7079">{{ r.kw }}</span>
+</div>
+</sc-for>
+</div>
+<div style="margin-top: 14px; display: flex; flex-direction: column; gap: 8px">
+<sc-for list="{{ sj.gBars }}" as="g" hint-placeholder-count="5">
+<div style="display: flex; align-items: center; gap: 10px; font-size: 12px"><span style="width: 36px; font-weight: 400">{{ g.t }}</span><div style="flex: 1; height: 6px; border-radius: 3px; background: #EFECE5; overflow: hidden"><div style="width: {{ g.w }}%; height: 100%; border-radius: 3px; background: {{ sp.c }}"></div></div><span style="width: 18px; text-align: right">{{ g.n }}</span></div>
+</sc-for>
+</div>
+<div style="margin-top: 12px; padding: 10px 14px; border-radius: 12px; background: #F3F1EC; font-size: 13px; line-height: 1.6"><b>한 줄 정리</b> · {{ sj.topGroup }}의 힘이 가장 커요. {{ sj.groupLack }}</div>
+
+<div style="margin-top: 38px; display: flex; align-items: baseline; gap: 8px"><span style="font-size: 11px; color: {{ sp.d }}">04</span><span style="font-size: 15px; font-weight: 700">나는 어떤 사람일까</span></div><div style="margin-top: 10px; font-size: 14px; line-height: 1.8">{{ sj.who }} 같은 사람이에요.</div><div style="margin-top: 14px; font-size: 12px; color: #8A8F96">이런 점이 빛나요</div><div style="margin-top: 8px; font-size: 13px; line-height: 1.75; color: #4A4F56">{{ sj.whoGood }}</div><div style="margin-top: 14px; font-size: 12px; color: #8A8F96">이런 점은 조심해요</div><div style="margin-top: 8px; font-size: 13px; line-height: 1.75; color: #4A4F56">{{ sj.whoWeak }}</div><div style="margin-top: 14px; font-size: 12px; color: #8A8F96">기운의 균형</div><div style="margin-top: 8px; font-size: 13px; line-height: 1.75; color: #4A4F56">{{ sj.groupTrait }} {{ strongTxt }} 온도로 보면 {{ tempTxt }}</div>
+
+<div style="margin-top: 38px; display: flex; align-items: baseline; gap: 8px"><span style="font-size: 11px; color: {{ sp.d }}">05</span><span style="font-size: 15px; font-weight: 700">일과 적성</span></div><div style="margin-top: 10px; font-size: 14px; line-height: 1.8">{{ sj.jobTxt }} 쪽이 잘 맞아요.</div><div style="margin-top: 8px; font-size: 13px; line-height: 1.75; color: #4A4F56">{{ sj.jobPlus }}</div>
+<div style="margin-top: 38px; display: flex; align-items: baseline; gap: 8px"><span style="font-size: 11px; color: {{ sp.d }}">06</span><span style="font-size: 15px; font-weight: 700">돈과 재물</span></div><div style="margin-top: 10px; font-size: 14px; line-height: 1.8">{{ sj.moneyTxt }}</div>
+<div style="margin-top: 38px; display: flex; align-items: baseline; gap: 8px"><span style="font-size: 11px; color: {{ sp.d }}">07</span><span style="font-size: 15px; font-weight: 700">사람과 연애</span></div><div style="margin-top: 8px; font-size: 13px; line-height: 1.75; color: #4A4F56">마음의 자리(태어난 날 아래칸)는 {{ sj.loveBranch }}예요.</div><div style="margin-top: 10px; font-size: 14px; line-height: 1.8">{{ sj.loveTxt }}</div>
+<div style="margin-top: 38px; display: flex; align-items: baseline; gap: 8px"><span style="font-size: 11px; color: {{ sp.d }}">08</span><span style="font-size: 15px; font-weight: 700">건강</span></div><div style="margin-top: 8px; font-size: 13px; line-height: 1.75; color: #4A4F56">가장 적은 {{ sj.healthEl }} 기운과 이어진 곳: {{ sj.healthPart }}</div><div style="margin-top: 10px; font-size: 14px; line-height: 1.8">{{ sj.healthTip }}</div>
+<div style="margin-top: 6px; font-size: 11px; color: #A0A5AC">건강 풀이는 생활 습관 참고용이에요. 아프면 꼭 병원에 가세요.</div>
+
+<div style="margin-top: 38px; display: flex; align-items: baseline; gap: 8px"><span style="font-size: 11px; color: {{ sp.d }}">09</span><span style="font-size: 15px; font-weight: 700">다가올 5년</span></div>
 <div style="margin-top: 10px; display: flex; flex-direction: column; gap: 8px">
-<sc-for list="{{ years }}" as="y" hint-placeholder-count="2">
-<div style="display: flex; align-items: center; justify-content: space-between; padding: 12px 14px; border-radius: 12px; border: 1px solid #E7E4DD"><div><div style="font-size: 13px">{{ y.y }} <span class="bt">{{ y.hz }}</span><span style="color: #8A8F96; font-size: 12px"> {{ y.ko }} · {{ y.el }}</span></div><div style="font-size: 12px; color: {{ y.tc }}; margin-top: 3px">{{ y.line }}</div></div><span style="font-size: 14px; letter-spacing: 1px; color: #E0A43A">{{ y.stars }}</span></div>
+<sc-for list="{{ sj.years5 }}" as="y" hint-placeholder-count="5">
+<div style="padding: 12px 14px; border-radius: 12px; border: 1px solid #E7E4DD">
+<div style="display: flex; justify-content: space-between; align-items: center"><div style="font-size: 13px">{{ y.y }} <span class="bt">{{ y.hz }}</span><span style="color: #8A8F96; font-size: 12px"> {{ y.ko }}</span></div><span style="font-size: 13px; letter-spacing: 1px; color: #E0A43A">{{ y.stars }}</span></div>
+<div style="font-size: 12px; color: {{ y.tc }}; margin-top: 4px">{{ y.tg }} · {{ y.line }}</div>
+<sc-if value="{{ y.note }}" hint-placeholder-val="{{ false }}"><div style="font-size: 12px; color: #6B7079; margin-top: 3px">{{ y.note }}</div></sc-if>
+</div>
 </sc-for>
 </div>
 
-<div style="margin-top: 34px; display: flex; justify-content: space-between; align-items: baseline"><span style="font-size: 13px; font-weight: 700">10년마다 바뀌는 큰 흐름</span><span style="font-size: 11px; color: #A0A5AC">{{ startAge }}세부터 시작</span></div>
-<div class="noscroll" style="margin: 10px -24px 0; padding: 0 24px; display: flex; gap: 8px; overflow-x: auto">
-<sc-for list="{{ daeun }}" as="d" hint-placeholder-count="8">
-<div style="flex: none; width: 62px; padding: 10px 0; border-radius: 12px; text-align: center; background: {{ d.bg }}; border: {{ d.bd }}; box-sizing: border-box"><div style="font-size: 11px; color: #8A8F96">{{ d.a }}</div><div class="bt" style="font-size: 20px; margin-top: 4px; color: {{ d.tc }}">{{ d.hz }}</div><div style="font-size: 11px">{{ d.ko }}</div><div style="font-size: 10px; margin-top: 2px; color: {{ d.tc }}; height: 14px">{{ d.tag }}</div></div>
+<div style="margin-top: 38px; display: flex; align-items: baseline; gap: 8px"><span style="font-size: 11px; color: {{ sp.d }}">10</span><span style="font-size: 15px; font-weight: 700">{{ sj.monthYear }} 달별 흐름</span></div>
+<div style="margin-top: 14px; display: flex; align-items: flex-end; gap: 4px; height: 60px">
+<sc-for list="{{ sj.months }}" as="m" hint-placeholder-count="12"><div style="flex: 1; height: {{ m.h }}px; border-radius: 4px 4px 0 0; background: {{ m.c }}"></div></sc-for>
+</div>
+<div style="display: flex; gap: 4px; margin-top: 4px">
+<sc-for list="{{ sj.months }}" as="m" hint-placeholder-count="12"><div style="flex: 1; text-align: center; font-size: 9px; color: {{ m.tc }}">{{ m.m }}</div></sc-for>
+</div>
+<div style="margin-top: 12px; padding: 10px 14px; border-radius: 12px; background: #F3F1EC; font-size: 13px; line-height: 1.6"><b>한 줄 정리</b> · {{ sj.monthYear }}에는 {{ sj.bestM }}이 가장 힘이 나는 달이에요.</div>
+
+<div style="margin-top: 38px; display: flex; align-items: baseline; gap: 8px"><span style="font-size: 11px; color: {{ sp.d }}">11</span><span style="font-size: 15px; font-weight: 700">10년마다 바뀌는 큰 흐름 (대운)</span></div><div style="margin-top: 8px; font-size: 13px; line-height: 1.75; color: #4A4F56">{{ startAge }}세부터 10년마다 바탕 기운이 바뀌어요. 지금 지나고 있는 구간은 회색으로 표시했어요.</div>
+<div style="margin-top: 10px; border-top: 1px solid #E7E4DD">
+<sc-for list="{{ sj.daeun2 }}" as="d" hint-placeholder-count="8">
+<div style="display: flex; gap: 12px; padding: 10px 8px; border-bottom: 1px solid #E7E4DD; background: {{ d.bg }}">
+<div style="width: 62px; flex: none"><div style="font-size: 11px; color: #8A8F96">{{ d.a }}</div><div class="bt" style="font-size: 19px; color: {{ d.tc }}">{{ d.hz }}</div><div style="font-size: 10px; color: #8A8F96">{{ d.ko }} · {{ d.tg }}</div></div>
+<div style="flex: 1; font-size: 12px; line-height: 1.6"><div style="color: #E0A43A; letter-spacing: 1px">{{ d.stars }}</div>{{ d.text }}</div>
+</div>
 </sc-for>
 </div>
+<div style="margin-top: 14px; font-size: 12px; color: #8A8F96">힘든 시기</div><div style="margin-top: 8px; font-size: 13px; line-height: 1.75; color: #4A4F56">{{ sj.hardTxt }}</div>
+<sc-if value="{{ sj.goodTxt }}" hint-placeholder-val="{{ true }}"><div style="margin-top: 14px; font-size: 12px; color: #8A8F96">빛나는 시기</div><div style="margin-top: 8px; font-size: 13px; line-height: 1.75; color: #4A4F56">{{ sj.goodTxt }}</div></sc-if>
 
+<div style="margin-top: 38px; display: flex; align-items: baseline; gap: 8px"><span style="font-size: 11px; color: {{ sp.d }}">12</span><span style="font-size: 15px; font-weight: 700">잘 맞는 띠 · 부딪히는 띠</span></div><div style="margin-top: 8px; font-size: 13px; line-height: 1.75; color: #4A4F56">태어난 해 기준 {{ sj.myAnimal }}예요.</div>
+<div style="margin-top: 10px; display: grid; grid-template-columns: 1fr 1fr; gap: 8px">
+<div style="padding: 12px; border-radius: 12px; background: #EEF6EC; font-size: 13px; line-height: 1.5"><div style="font-size: 11px; color: #3F8F4E">잘 맞아요</div>{{ sj.compat }}</div>
+<div style="padding: 12px; border-radius: 12px; background: #FBEDEB; font-size: 13px; line-height: 1.5"><div style="font-size: 11px; color: #C0392B">부딪히기 쉬워요</div>{{ sj.clashB }}</div>
+</div>
+
+<div style="margin-top: 38px; display: flex; align-items: baseline; gap: 8px"><span style="font-size: 11px; color: {{ sp.d }}">13</span><span style="font-size: 15px; font-weight: 700">전체 정리</span></div>
+<div style="margin-top: 10px; padding: 14px 16px; border-radius: 14px; background: {{ sp.soft }}; font-size: 13px; line-height: 1.8">
+<sc-for list="{{ sj.summary }}" as="t" hint-placeholder-count="4"><div>· {{ t }}</div></sc-for>
+</div>
+</sc-if>
 <div style="margin-top: 30px; font-size: 11px; line-height: 1.7; color: #A0A5AC; text-align: center">※ 재미로 봐주세요. 절기를 평균 날짜로 잡은 간이 계산이라<br>실제 만세력과 하루쯤 다를 수 있어요(확실하지 않음).</div>
 </div>
 </div>
@@ -278,7 +340,10 @@ body{background:#ECE9E2;display:flex;align-items:center;justify-content:center;m
 </sc-if>
 </div>
 </template>
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
 <script src="js/runtime.js"></script>
+<script src="js/geo.js"></script>
+<script src="js/saju.js"></script>
 <script src="js/app.js"></script>
 </body>
 </html>

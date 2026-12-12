@@ -1,4 +1,4 @@
-// 오행정령 · 화면 로직 (사주는 간이 계산: 절기 평균 날짜, 시간 32분 보정 · 재미로 봐주세요)
+// 오헿 · 화면 로직 (사주는 간이 계산: 절기 평균 날짜, 시간 32분 보정 · 재미로 봐주세요)
 const STORE = 'ohaeng-spirit-v1';
 const todayKey = () => { const d = new Date(); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); };
 function loadProfile() { try { const v = JSON.parse(localStorage.getItem(STORE) || 'null'); return v && v.birth ? v : null; } catch (e) { return null; } }
@@ -15,36 +15,115 @@ class Component {
     this.props = p || {};
     const st = (p && p.start) || 'intro';
     const inApp = ['home', 'diary', 'map', 'saju'].indexOf(st) >= 0;
-    let w = (p && p.walk) || 'idle';
     const saved = loadProfile();
     const today = todayKey();
-    if (saved && w === 'idle' && saved.doneDay === today) w = 'done';
+    let walk = 'idle', stay = 0;
+    if (saved && saved.walkDay === today) { walk = saved.walk || 'idle'; stay = saved.stay || 0; }
+    if (saved && saved.doneDay === today && saved.goal !== 'saju') { walk = 'done'; stay = 15; }
+    if (saved && saved.walkDay !== today && saved.goal === 'saju') saved.goal = 'feed';
     this.state = {
       screen: saved ? 'app' : (inApp ? 'app' : st), tab: inApp ? st : 'home',
-      nick: '', birth: '1995-06-15', time: '12:00', unknown: false, gender: 'F', since: today, doneDay: '',
+      nick: '', birth: '1995-06-15', time: '12:00', unknown: false, gender: 'F', since: today, doneDay: '', rec: null, walkDay: '', tgt: null, goal: 'feed', sajuOpen: false, sajuAt: null,
       ...(saved || {}),
-      walk: w, prog: w === 'walking' ? 0.55 : w === 'idle' ? 0 : 1, stay: w === 'staying' ? 7.5 : w === 'done' ? 15 : 0,
-      toast: '', diaryDone: false
+      walk, stay, toast: '',
+      pos: null, acc: 0, geo: 'idle', approx: false, places: [], placesState: 'idle', demo: false, demoPos: null
     };
+    if (this.state.walk === 'walking' || this.state.walk === 'staying') setTimeout(() => this.runTimer(), 0);
   }
-  componentWillUnmount() { clearInterval(this.tm); clearTimeout(this.tt); }
-  showToast(t) { clearTimeout(this.tt); this.setState({ toast: t }); this.tt = setTimeout(() => this.setState({ toast: '' }), 2600); }
+  showToast(t) { clearTimeout(this.tt); this.setState({ toast: t }); this.tt = setTimeout(() => this.setState({ toast: '' }), 2800); }
+  // 내 위치: 앱 화면에 들어오면 한 번 권한을 묻고, 화면이 켜져 있는 동안 따라간다
+  initGeo() {
+    if (this.geoStarted) return;
+    this.geoStarted = true;
+    if (!navigator.geolocation) { this.setState({ geo: 'error' }); return; }
+    this.setState({ geo: 'asking' });
+    this.watch = navigator.geolocation.watchPosition((p) => {
+      const pos = [p.coords.latitude, p.coords.longitude];
+      const first = !this.state.pos || this.state.approx;
+      this.setState({ pos, acc: p.coords.accuracy || 0, geo: 'ok', approx: false });
+      if (first || !this.placesAt || Geo.meters(this.placesAt, pos) > 700) this.loadPlaces(pos);
+    }, (err) => {
+      this.setState({ geo: err.code === 1 ? 'denied' : 'error' });
+    }, { enableHighAccuracy: true, maximumAge: 5000, timeout: 20000 });
+  }
+  useCityHall() { const pos = [37.5663, 126.9779]; this.setState({ pos, approx: true, geo: 'ok' }); this.loadPlaces(pos); }
+  async loadPlaces(pos) {
+    this.placesAt = pos;
+    this.setState({ placesState: 'loading' });
+    try {
+      let list;
+      try { list = await Geo.findPlaces(pos[0], pos[1], 1500); }
+      catch (e) { list = await Geo.findPlaces(pos[0], pos[1], 800); } // 서버가 붐비면 더 가벼운 반경으로 한 번 더
+      if (!list.some(p => p.e === this.goalE)) list = await Geo.findPlaces(pos[0], pos[1], 3500);
+      this.setState({ places: list, placesState: 'ok' });
+    } catch (e) { this.setState({ placesState: 'error' }); }
+  }
+  resetWalk() { clearInterval(this.tm); this.releaseWake(); const fed = this.state.doneDay === todayKey(); this.setState({ goal: 'feed', walk: fed ? 'done' : 'idle', stay: fed ? 15 : 0, demo: false, demoPos: null, toast: '' }); }
+  sajuWalk() { clearInterval(this.tm); this.setState({ goal: 'saju', walk: 'idle', stay: 0, tab: 'map', screen: 'app' }); if (this.state.pos && this.placesAt) setTimeout(() => { if (!(this.state.places || []).some(p => p.e === this.goalE)) this.loadPlaces(this.state.pos); }, 50); }
+  curPos() { const s = this.state; return s.demo && s.demoPos ? s.demoPos : s.pos; }
   startWalk() {
+    const s = this.state;
+    this.setState({ screen: 'app', tab: 'map' });
+    const tgt = this.target;
+    if (!tgt || !this.curPos()) return;
+    const start = this.curPos();
+    if (s.goal !== 'saju') this.prevWalk = null;
+    this.setState({ walk: 'walking', stay: 0, tgt, walkDay: todayKey(), rec: { date: todayKey(), start, tgt, goal: s.goal, need: this.need, startAt: Date.now(), arriveAt: 0, doneAt: 0, km: +(Geo.meters(start, [tgt.lat, tgt.lng]) / 1000).toFixed(2) } });
+    this.showToast(this.spName + '와 출발! 명소 안에 들어가면 ' + this.need + '분이 시작돼요');
+    this.runTimer();
+  }
+  toggleDemo() {
+    const on = !this.state.demo;
+    this.setState({ demo: on, demoPos: on ? this.state.pos : null });
+    this.showToast(on ? '시연 모드: 정령이 혼자 걸어가고 1초가 1분이 돼요' : '시연 모드를 껐어요. 실제 위치로 돌아와요');
+  }
+  runTimer() {
     clearInterval(this.tm);
-    this.setState({ screen: 'app', tab: 'map', walk: 'walking', prog: 0, stay: 0 });
-    this.showToast('움직임이 감지됐어요! 지도로 함께 가요');
+    let last = Date.now();
     this.tm = setInterval(() => {
-      const s = this.state;
-      if (s.walk === 'walking') {
-        const p = Math.min(1, s.prog + 0.015);
-        this.setState(p >= 1 ? { prog: 1, walk: 'staying' } : { prog: p });
-        if (p >= 1) this.showToast('도착! 15분만 함께 머물러요');
-      } else if (s.walk === 'staying') {
-        const v = Math.min(15, s.stay + 0.1);
-        this.setState(v >= 15 ? { stay: 15, walk: 'done' } : { stay: v });
-        if (v >= 15) { clearInterval(this.tm); this.setState({ doneDay: todayKey() }); this.showToast('기운을 가득 채웠어요!'); }
+      const s = this.state, now = Date.now(), dt = now - last; last = now;
+      if (s.walk !== 'walking' && s.walk !== 'staying') { clearInterval(this.tm); this.releaseWake(); return; }
+      const tgt = s.tgt; if (!tgt) return;
+      const T = [tgt.lat, tgt.lng];
+      if (s.demo) {
+        const p = s.demoPos || s.pos; if (!p) return;
+        const d = Geo.meters(p, T), stepM = Math.max(25, d / 10);
+        const k = d <= stepM ? 1 : stepM / d;
+        this.setState({ demoPos: [p[0] + (T[0] - p[0]) * k, p[1] + (T[1] - p[1]) * k] });
       }
-    }, 100);
+      const me = this.curPos(); if (!me) return;
+      const inside = Geo.meters(me, T) <= this.radius;
+      if (s.walk === 'walking' && inside) {
+        this.setState({ walk: 'staying', rec: Object.assign({}, s.rec, { arriveAt: s.rec && s.rec.arriveAt || now }) });
+        this.showToast(tgt.n + ' 도착! ' + this.need + '분만 함께 머물러요');
+        this.keepAwake();
+      } else if (s.walk === 'staying') {
+        if (!inside) { if (!this.wasOut) this.showToast('명소에서 벗어났어요. 돌아오면 이어서 쌓여요'); this.wasOut = true; return; }
+        this.wasOut = false;
+        const need = this.need;
+        const v = Math.min(need, s.stay + dt / 60000 * (s.demo ? 60 : 1));
+        if (v >= need) {
+          clearInterval(this.tm); this.releaseWake();
+          const rec = Object.assign({}, s.rec, { doneAt: now });
+          if (s.goal === 'saju') {
+            const fed = s.doneDay === todayKey() || this.goalE === this.spE;
+            this.setState({ sajuOpen: true, sajuAt: { n: tgt.n, t: now }, goal: 'feed', walk: fed ? 'done' : 'idle', stay: fed ? 15 : 0, doneDay: fed ? todayKey() : s.doneDay, rec });
+            this.showToast(tgt.n + '에서 ' + need + '분! 상세 사주가 열렸어요');
+          } else {
+            this.setState({ stay: 15, walk: 'done', doneDay: todayKey(), rec });
+            this.showToast(this.spElKo + ' 기운을 가득 채웠어요!');
+          }
+        } else this.setState({ stay: v });
+      }
+    }, 1000);
+  }
+  async keepAwake() { try { if (navigator.wakeLock && !this.lock) this.lock = await navigator.wakeLock.request('screen'); } catch (e) {} }
+  releaseWake() { try { if (this.lock) this.lock.release(); } catch (e) {} this.lock = null; }
+  afterDraw(root) {
+    if (this.state.screen === 'app' && this.state.tab === 'map') this.initGeo();
+    if (this.state.screen === 'app' && !this.geoStarted && this.state.tab === 'home') this.initGeo();
+    Geo.MainMap.sync(root.querySelector('#lmap'), this.mapV);
+    Geo.DiaryMap.sync(root.querySelector('#dmap'), this.diaryRec, this.diaryImg, this.diaryColor);
   }
   renderVals() {
     const S = this.state, P = this.props || {};
@@ -136,7 +215,7 @@ class Component {
     const hungryBase = P.hungry != null ? P.hungry : (relSize(te) < 1 && BE[tb] !== spE);
     const hungry = hungryBase && !walkDone;
     const base = hungryBase ? relSize(te) : 1;
-    const size = walkDone ? 1 : S.walk === 'staying' ? base + (1 - base) * S.stay / 15 : base;
+    const size = walkDone ? 1 : S.walk === 'staying' && S.goal !== 'saju' ? base + (1 - base) * Math.min(1, S.stay / 15) : base;
     const pct = Math.round(size * 100);
     const week = [];
     for (let i = 6; i >= 0; i--) {
@@ -158,64 +237,57 @@ class Component {
     let sx = 24;
     const seg = EL.map((e, i) => { const w = Math.round(342 * tv[i] / tvSum); const o = { x: sx, w: w - 3, c: e.c, t: e.ko, tc: i === lowT ? e.d : '#8A8F96', fw: i === lowT ? 700 : 400 }; sx += w; return o; });
     // 홈 그림 위치
-    const FW = 176, FH = Math.round(FW * 161 / 176), CW = Math.round(FW * size), CH = Math.round(CW * 161 / 176), BOT = 440;
+    const FW = 176, FH = Math.round(FW * 161 / 176), CW = Math.round(FW * size), CH = Math.round(CW * 161 / 176), BOT = 410;
     const arcEls = [0, 1, 2, 3, 4].filter(i => i !== spE);
     const arc = arcEls.map((e, j) => { const a = [198, 236, 304, 342][j] * Math.PI / 180; return { x: Math.round(195 + 122 * Math.cos(a) - 7), y: Math.round(360 + 122 * Math.sin(a) - 7), c: EL[e].c, g: EL[e].g, dl: (j * 0.6).toFixed(1) }; });
     const wdots = week.map((w, i) => { const dd = Math.round(26 * w.v); return { x: 62 + i * 40 + 15 - Math.floor(dd / 2), y: 486 - dd, d: dd, lx: 62 + i * 40, t: w.day, bg: w.today ? sp.soft : '#DCE6EE', bd: w.today ? '1.6px solid ' + sp.c : '0', tc: w.today ? sp.d : '#8A8F96', fw: w.today ? 700 : 400 }; });
-    // ---------- 지도 ----------
-    const Z = 65536, X0 = 55882, Y0 = 25376;
-    const gx = (lon) => ((lon + 180) / 360 * Z - X0) * 256;
-    const gy = (lat) => { const r = lat * Math.PI / 180; return ((1 - Math.log(Math.tan(r) + 1 / Math.cos(r)) / Math.PI) / 2 * Z - Y0) * 256; };
-    const PL = [['청계천', 4, 37.57, 126.989], ['광화문 해태상', 4, 37.576, 126.9769], ['덕수궁', 3, 37.5658, 126.9748], ['경희궁', 3, 37.5712, 126.9681], ['경복궁', 3, 37.5796, 126.977], ['숭례문', 1, 37.5599, 126.9753], ['조계사', 2, 37.5728, 126.9839], ['롯데호텔 서울', 2, 37.5651, 126.981], ['웨스틴 조선', 2, 37.5655, 126.978], ['창덕궁', 0, 37.5794, 126.991], ['창경궁', 0, 37.5788, 126.9948], ['JW 메리어트 동대문', 0, 37.571, 127.0093], ['남산', 1, 37.5512, 126.9882]];
-    const homeLL = [37.5663, 126.9779];
-    const km = (a, b) => { const R = 6371, r = Math.PI / 180, dl = (b[0] - a[0]) * r, dn = (b[1] - a[1]) * r; const q = Math.sin(dl / 2) ** 2 + Math.cos(a[0] * r) * Math.cos(b[0] * r) * Math.sin(dn / 2) ** 2; return 2 * R * Math.asin(Math.sqrt(q)); };
-    let tgt = null, best = 1e9;
-    PL.forEach(p => { if (p[1] === spE) { const k2 = km(homeLL, [p[2], p[3]]); if (k2 < best) { best = k2; tgt = p; } } });
-    const dist = Math.max(0.3, best), walkMin = Math.max(5, Math.round(dist / 4 * 60));
-    const H0 = [gx(homeLL[1]), gy(homeLL[0])], T0 = [gx(tgt[3]), gy(tgt[2])];
-    const pr = S.walk === 'idle' ? 0 : S.prog;
-    const U0 = [H0[0] + (T0[0] - H0[0]) * pr, H0[1] + (T0[1] - H0[1]) * pr];
-    const span = Math.max(Math.abs(T0[0] - H0[0]) / 280, Math.abs(T0[1] - H0[1]) / 300, 0.001);
-    let k, f;
-    if (S.walk === 'idle') { k = Math.max(0.5, Math.min(1.2, 1 / span)); f = [(H0[0] + T0[0]) / 2, (H0[1] + T0[1]) / 2]; }
-    else if (S.walk === 'walking') { k = 1; f = U0; }
-    else { k = 1.1; f = T0; }
-    const mtx = 195 - f[0] * k, mty = 320 - f[1] * k;
-    const T = (q) => ({ x: +(q[0] * k + mtx).toFixed(1), y: +(q[1] * k + mty).toFixed(1) });
-    const mapOrbs = [];
-    PL.forEach((p, i) => {
-      const q = T([gx(p[3]), gy(p[2])]);
-      const isT = p === tgt, d0 = isT ? 40 : p[1] === spE ? 30 : 22;
-      if (q.x > -40 && q.x < 430 && q.y > -40 && q.y < 700) mapOrbs.push({ x: q.x, y: q.y, d: d0, r: d0 / 2, c: EL[p[1]].c, g: EL[p[1]].g, dl: ((i * 0.37) % 2.8).toFixed(2), n: p[0] });
-    });
-    const HP = T(H0), TP = T(T0), UP = T(U0);
+    // ---------- 지도 (실제 위치) ----------
+    this.spE = spE; this.spName = sp.name; this.spElKo = sp.ko;
+    const me = S.demo && S.demoPos ? S.demoPos : S.pos;
+    const radius = Math.round(Math.max(50, Math.min(90, (S.acc || 0) * 0.8)));
+    this.radius = radius;
+    const forSaju = S.goal === 'saju', gE = forSaju ? yong : spE, gEl = EL[gE], need = forSaju ? 30 : 15;
+    this.goalE = gE; this.need = need; this.yongE = yong;
+    const near = (S.places || []).filter(p => p.e === gE).map(p => Object.assign({}, p, { dm: me ? Geo.meters(me, [p.lat, p.lng]) : 0 })).sort((a, b) => a.dm - b.dm);
+    const tgt = (S.walk !== 'idle' && S.tgt) ? S.tgt : (near[0] || null);
+    this.target = tgt;
+    const distM = me && tgt ? Geo.meters(me, [tgt.lat, tgt.lng]) : 0;
+    const dist = distM / 1000, walkMin = Math.max(1, Math.round(dist / 4 * 60));
+    const fmtD = distM < 1000 ? Math.round(distM) + 'm' : dist.toFixed(1) + 'km';
     const staying = S.walk === 'staying';
     const smin = Math.floor(S.stay), ssec = Math.floor((S.stay - smin) * 60), mmss = (a, b) => String(a).padStart(2, '0') + ':' + String(b).padStart(2, '0');
+    const demoTxt = S.demo ? '시연 모드 끄기' : '시연 모드';
     let sheet;
-    if (S.walk === 'idle') sheet = { kicker: (hungry ? sp.name + '가 배고파해요 · ' : '') + '가까운 ' + sp.ko + ' 기운', title: tgt[0], side: dist.toFixed(1) + 'km · 걸어서 ' + walkMin + '분', pct: 0, left: '15분 머물면 ' + sp.name + ' 회복', right: '지금 ' + pct + '%', btn: sp.name + ' 데리고 산책 가기', act: () => this.startWalk() };
-    else if (S.walk === 'walking') sheet = { kicker: '이동 중', title: tgt[0] + '(으)로 가는 길', side: (dist * (1 - S.prog)).toFixed(1) + 'km 남음', pct: Math.round(S.prog * 100), left: '정령과 함께 걷는 중', right: Math.round(S.prog * 100) + '%', btn: '', act: null };
-    else if (staying) sheet = { kicker: tgt[0] + '에 머무는 중', title: sp.ko + ' 기운 채우는 중', side: '크기 ' + pct + '%', pct: Math.round(S.stay / 15 * 100), left: mmss(smin, ssec) + ' / 15:00', right: '시안: 1초 = 1분', btn: '', act: null };
-    else sheet = { kicker: '충전 완료', title: sp.name + '가 원래 크기로!', side: '크기 100%', pct: 100, left: sp.ko + ' 기운 구슬 +1', right: '15:00 / 15:00', btn: '오늘 산책 일기 보기', act: () => this.setState({ tab: 'diary' }) };
-    // ---------- 다이어리 (경로 타임라인) ----------
-    const dk = Math.min(1, 250 / Math.max(1, Math.abs(T0[0] - H0[0])), 76 / Math.max(1, Math.abs(T0[1] - H0[1])));
-    const midx = (H0[0] + T0[0]) / 2, midy = (H0[1] + T0[1]) / 2;
-    const dox = 154 - midx * dk, doy = 60 - midy * dk;
-    const dP = (q) => ({ x: +(q[0] * dk + dox).toFixed(1), y: +(q[1] * dk + doy).toFixed(1) });
-    const dH = dP(H0), dT = dP(T0);
-    const yest = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1);
-    const yi = dayIdx(yest), yS = mod(4 + yi, 10), yB = mod(6 + yi, 12);
-    const diaryToday = walkDone;
-    const dd0 = diaryToday ? now : yest;
-    const dS = diaryToday ? ts : yS, dB = diaryToday ? tb : yB;
-    const diaryDate = (dd0.getMonth() + 1) + '월 ' + dd0.getDate() + '일 ' + '일월화수목금토'[dd0.getDay()] + ' · ' + HZ[dS] + BHZ[dB] + '일';
-    const hm = (x) => Math.floor(x / 60) + ':' + String(x % 60).padStart(2, '0');
-    const t0 = 14 * 60 + 10;
-    const timeline = [
-      { t: hm(t0), txt: '집에서 출발 · 66%', src: img(spE, 2), on: true },
-      { t: hm(t0 + walkMin), txt: tgt[0] + ' 도착', src: '', on: false },
-      { t: hm(t0 + walkMin + 15), txt: '15분 머묾 · 100%', src: img(spE, 1), on: true },
-      { t: hm(t0 + walkMin * 2 + 15), txt: '천천히 집으로', src: '', on: false }
-    ].map((it, i) => Object.assign(it, { y: 240 + i * 56, dotBg: it.on ? sp.c : '#FBF9F3' }));
+    const none = { pct: 0, left: '', right: '', btn: '', act: null, link: '', linkAct: null };
+    if (!me && S.geo === 'denied') sheet = Object.assign({}, none, { kicker: '위치 권한이 꺼져 있어요', title: '브라우저 설정에서 위치를 허용해 주세요', side: '', left: '허용하지 않으면 서울시청 기준으로 보여드려요', btn: '서울시청 기준으로 둘러보기', act: () => this.useCityHall() });
+    else if (!me && S.geo === 'error') sheet = Object.assign({}, none, { kicker: '위치를 찾지 못했어요', title: '잠시 뒤 다시 시도해 주세요', side: '', btn: '서울시청 기준으로 둘러보기', act: () => this.useCityHall() });
+    else if (!me) sheet = Object.assign({}, none, { kicker: '내 위치 확인 중', title: '위치 권한을 물어보면 허용해 주세요', side: '', left: '산책할 명소를 내 주변에서 찾아요' });
+    else if (S.placesState === 'loading' && !tgt) sheet = Object.assign({}, none, { kicker: '주변 기운 명소를 찾는 중', title: sp.ko + ' 기운이 있는 곳을 살펴보고 있어요', side: '' });
+    else if (S.placesState === 'error' && !tgt) sheet = Object.assign({}, none, { kicker: '명소를 불러오지 못했어요', title: '잠시 뒤 다시 시도해 주세요', side: '', btn: '다시 찾기', act: () => this.loadPlaces(me) });
+    else if (!tgt) sheet = Object.assign({}, none, { kicker: '근처 3.5km 안에는', title: gEl.ko + ' 기운 명소가 없어요', side: '', left: gEl.place + '을 찾아 조금 멀리 가 보세요', link: forSaju ? '돌아가기' : '', linkAct: forSaju ? () => this.resetWalk() : null });
+    else if (S.walk === 'idle' && forSaju) sheet = Object.assign({}, none, { kicker: '상세 사주 열기 · 나에게 필요한 ' + gEl.ko + ' 기운', title: tgt.n, side: fmtD + ' · 걸어서 ' + walkMin + '분', left: '도착해서 30분 머물면 상세 사주가 열려요', right: '', btn: sp.name + ' 데리고 ' + gEl.ko + ' 기운 찾아가기', act: () => this.startWalk(), link: '그만두기', linkAct: () => this.resetWalk() });
+    else if (S.walk === 'idle') sheet = Object.assign({}, none, { kicker: (hungry ? sp.name + '가 배고파해요 · ' : '') + '가장 가까운 ' + sp.ko + ' 기운', title: tgt.n, side: fmtD + ' · 걸어서 ' + walkMin + '분', left: '도착해서 15분 머물면 ' + sp.name + ' 회복', right: '지금 ' + pct + '%', btn: sp.name + ' 데리고 산책 가기', act: () => this.startWalk() });
+    else if (S.walk === 'walking') sheet = Object.assign({}, none, { kicker: (forSaju ? '상세 사주 열러 가는 중' : '이동 중') + (S.approx ? ' · 서울시청 기준' : ''), title: tgt.n + '(으)로 가는 길', side: fmtD + ' 남음', pct: Math.max(0, Math.min(100, Math.round((1 - distM / Math.max(1, (S.rec && S.rec.km || dist) * 1000)) * 100))), left: '점선 원 안에 들어가면 ' + need + '분이 시작돼요', link: demoTxt, linkAct: () => this.toggleDemo() });
+    else if (staying) sheet = Object.assign({}, none, { kicker: tgt.n + '에 머무는 중', title: forSaju ? gEl.ko + ' 기운으로 사주 여는 중' : sp.ko + ' 기운 채우는 중', side: forSaju ? Math.round(S.stay / need * 100) + '%' : '크기 ' + pct + '%', pct: Math.round(S.stay / need * 100), left: mmss(smin, ssec) + ' / ' + need + ':00' + (distM > radius ? ' · 원 밖이라 멈춤' : ''), link: demoTxt, linkAct: () => this.toggleDemo() });
+    else sheet = Object.assign({}, none, { kicker: '충전 완료', title: sp.name + '가 원래 크기로!', side: '크기 100%', pct: 100, left: tgt.n + '에서 15분', right: '15:00 / 15:00', btn: S.sajuOpen ? '오늘 산책 일기 보기' : '상세 사주 열러 가기 (30분)', act: () => S.sajuOpen ? this.setState({ tab: 'diary' }) : this.sajuWalk() });
+    const talk = !me ? '어디 있어요?' : S.walk === 'idle' ? (hungry ? '배고파요… ' + sp.ko + ' 기운!' : '산책 갈까요?') : S.walk === 'walking' ? '같이 가요!' : staying ? (distM > radius ? '여기서 멀어졌어요…' : forSaju ? gEl.ko + ' 기운이 스며들어요' : '냠냠, ' + sp.ko + ' 기운 맛있어요') : '배불러요!';
+    const marker = img(spE, walkDone || S.walk === 'walking' ? 1 : staying ? 0 : hungry ? 2 : 0);
+    this.mapV = { center: me || [37.5663, 126.9779], pos: me, places: S.places || [], target: tgt, spE: gE, radius, walk: S.walk, follow: S.walk === 'walking', marker, anim: S.walk === 'walking' ? 'hop' : 'squish', mscale: (S.walk === 'walking' ? 0.8 : Math.max(0.66, size)).toFixed(2), talk };
+    // ---------- 다이어리 (실제 산책 기록) ----------
+    const rec = S.rec && S.rec.tgt ? S.rec : null;
+    const recDone = !!(rec && rec.doneAt);
+    this.diaryRec = rec; this.diaryImg = img(spE, recDone ? 1 : 0); this.diaryColor = sp.c;
+    const hmT = (t) => { const d = new Date(t); return d.getHours() + ':' + String(d.getMinutes()).padStart(2, '0'); };
+    let diaryDate = '', timeline = [];
+    if (rec) {
+      const d0 = new Date(rec.startAt), di = dayIdx(d0);
+      diaryDate = (d0.getMonth() + 1) + '월 ' + d0.getDate() + '일 ' + '일월화수목금토'[d0.getDay()] + ' · ' + HZ[mod(4 + di, 10)] + BHZ[mod(6 + di, 12)] + '일';
+      timeline = [
+        { t: hmT(rec.startAt), txt: '출발 · ' + Math.round(base * 100) + '%', src: img(spE, hungryBase ? 2 : 0), on: true },
+        { t: rec.arriveAt ? hmT(rec.arriveAt) : '…', txt: rec.tgt.n + (rec.arriveAt ? ' 도착' : '(으)로 가는 중'), src: '', on: false },
+        { t: rec.doneAt ? hmT(rec.doneAt) : '…', txt: rec.doneAt ? (rec.need || 15) + '분 머묾' + (rec.goal === 'saju' ? ' · 사주 열림' : ' · 100%') : (rec.need || 15) + '분 머물면 ' + (rec.goal === 'saju' ? '사주 열림' : '회복'), src: rec.doneAt ? img(spE, 1) : '', on: recDone }
+      ].map((it, i) => Object.assign(it, { y: 240 + i * 56, dotBg: it.on ? sp.c : '#FBF9F3' }));
+    }
     // ---------- 사주 상세 ----------
     const cell = (s, isStem) => {
       if (s < 0) return { hz: '?', rd: '모름', mean: '', c: '#C9CED6', el: '' };
@@ -247,11 +319,12 @@ class Component {
     const introSp = EL.map((e, i) => { const a = (200 + i * 35) * Math.PI / 180; return { src: img(i, 4), x: Math.round(195 + 120 * Math.cos(a) - 30), y: Math.round(544 + 120 * Math.sin(a) - 28), ox: Math.round(195 + 120 * Math.cos(a) - 6), oy: Math.round(544 + 120 * Math.sin(a) - 48), c: e.c, g: e.g, dl: (i * 0.35).toFixed(2) }; });
     const revealFriends = arcEls.map((e, j) => { const a = [200, 238, 302, 340][j] * Math.PI / 180; return { src: img(e, 0), x: Math.round(195 + 140 * Math.cos(a) - 22), y: Math.round(392 + 140 * Math.sin(a) - 20), dl: (j * 0.4).toFixed(1) }; });
     const togetherN = Math.max(1, Math.round((Date.parse(todayKey()) - Date.parse(S.since || todayKey())) / 864e5) + 1);
+    const sj = buildSaju({ ys, yb, ms, mb, ds, db, hs, hb, known, cnt, yong, hee, gi, strong, fwd, startAge, age, ny, mon: now.getMonth() + 1, male, lackE, spE, EL });
     const headArr = hungry ? sp.head : walkDone ? ['다시 동글동글,', '가득 채운 날.'] : ['오늘은', '기운이 넉넉한 날.'];
     return {
       isIntro: S.screen === 'intro', isForm: S.screen === 'form', isReveal: S.screen === 'reveal', isApp: S.screen === 'app',
       tHome: S.tab === 'home', tDiary: S.tab === 'diary', tMap: S.tab === 'map', tSaju: S.tab === 'saju',
-      toForm: go({ screen: 'form' }), toIntro: go({ screen: 'intro' }), toReveal: go({ screen: 'reveal' }), toApp: () => this.setState({ screen: 'app', tab: 'home', since: todayKey(), walk: 'idle', prog: 0, stay: 0, doneDay: '' }), reInput: () => { clearInterval(this.tm); this.setState({ screen: 'form', walk: 'idle', prog: 0, stay: 0 }); },
+      toForm: go({ screen: 'form' }), toIntro: go({ screen: 'intro' }), toReveal: go({ screen: 'reveal' }), toApp: () => this.setState({ screen: 'app', tab: 'home', since: todayKey(), walk: 'idle', stay: 0, doneDay: '', rec: null, tgt: null }), reInput: () => { clearInterval(this.tm); this.setState({ screen: 'form', walk: 'idle', stay: 0 }); },
       nick, nickRaw: S.nick, birth: S.birth, time: S.time, unknown: !!S.unknown, isF: S.gender !== 'M', isM: S.gender === 'M',
       onNick: (e) => this.setState({ nick: e.target.value }), onBirth: (e) => this.setState({ birth: e.target.value || '1992-11-20' }), onTime: (e) => this.setState({ time: e.target.value || '01:10' }),
       onUnknown: (e) => this.setState({ unknown: !!e.target.checked }), setF: go({ gender: 'F' }), setM: go({ gender: 'M' }),
@@ -272,26 +345,25 @@ class Component {
       dayA: togetherN === 1 ? sp.name + '와 만난' : sp.name + '가 온 지', dayB: togetherN === 1 ? '첫날.' : ordinalKo(togetherN) + ' 번째 날.',
       subLine: hungry ? '오늘은 ' + sp.ko + ' 기운이 조금 모자라요' : walkDone ? '오늘 몫의 ' + sp.ko + ' 기운을 다 채웠어요' : '오늘은 ' + sp.ko + ' 기운이 넉넉해요',
       word: hungry ? '"' + sp.ko + ' 기운이 고파요…"' : walkDone ? '"배불러요, 고마워요!"' : '"오늘도 같이 놀아요!"',
+      elLine: EL.map((e, i) => ({ c: e.c, t: ['목', '화', '토', '금', '수'][i] + ' ' + cnt[i], last: i === 4 ? '' : '·', fw: i === spE ? 700 : 400 })),
       arc, sizeLine, pct, wdots, seg, lowName: EL[lowT].ko + ' 기운 부족', lowC: EL[lowT].d,
       fortuneTitle: walkDone ? '기운 충전 완료' : REL[0], fortuneText,
       todayHz: HZ[ts] + BHZ[tb], todayKo: STEM[ts][0] + BR[tb][0],
-      goWalk: () => (walkDone ? this.setState({ tab: 'diary' }) : S.walk !== 'idle' ? this.setState({ tab: 'map' }) : this.startWalk()), goMap: go({ tab: 'map' }),
-      mapTx: mtx.toFixed(1), mapTy: mty.toFixed(1), mapK: k.toFixed(3), mapOrbs,
-      talkDx: Math.round(Math.min(305, Math.max(85, UP.x)) - UP.x - 80), route: { x1: HP.x, y1: HP.y, x2: TP.x, y2: TP.y, ux: UP.x, uy: UP.y }, target: TP, user: UP,
-      anim: S.walk === 'walking' ? 'hop' : 'squish',
-      marker: img(spE, walkDone || S.walk === 'walking' ? 1 : staying ? 0 : hungry ? 2 : 0),
-      mscale: (S.walk === 'walking' ? 0.8 : size).toFixed(2),
-      talk: S.walk === 'idle' ? (hungry ? '배고파요… ' + sp.ko + ' 기운!' : '산책 갈까요?') : S.walk === 'walking' ? '깡총깡총 가는 중!' : staying ? '냠냠, ' + sp.ko + ' 기운 맛있어요' : '배불러요!',
-      sheet, resetWalk: () => { clearInterval(this.tm); this.setState({ walk: 'idle', prog: 0, stay: 0, toast: '' }); },
-      diaryDate, diaryTitle: diaryToday ? '오늘의 산책' : '어제의 산책',
-      dMapX: dox.toFixed(1), dMapY: doy.toFixed(1), dMapW: Math.round(1536 * dk), dRoute: { x1: dH.x, y1: dH.y, x2: dT.x, y2: dT.y }, dEnd: { x: dT.x - 18, y: dT.y - 34 },
-      timeline, diaryText: tgt[0] + '에서 15분. ' + sp.ko + ' 기운이 차오를수록 ' + sp.name + '가 통통해졌다.', diaryStats: (3200 + Math.round(dist * 1300)).toLocaleString('ko-KR') + '걸음 · 15분 머묾 · ' + sp.ko + ' +34%',
-      pillars, countBars, bowl: BOWL[ds], dmName: HZ[ds] + '(' + STEM[ds][0] + ', ' + STEM[ds][1] + ' · ' + EL[dmE].ko + ')', tempTxt, balTxt,
+      goWalk: () => (walkDone ? this.setState({ tab: 'diary' }) : S.walk !== 'idle' || !this.target ? this.setState({ tab: 'map' }) : this.startWalk()), goMap: go({ tab: 'map' }),
+      sheet, toast: S.toast,
+      demoOn: !!S.demo, approxOn: !!S.approx,
+      recenter: () => Geo.MainMap.recenter(this.curPos()),
+      resetWalk: () => this.resetWalk(), sajuWalk: () => this.sajuWalk(),
+      hasRec: !!rec, noRec: !rec, diaryDate, diaryTitle: rec && rec.date === todayKey() ? '오늘의 산책' : '지난 산책',
+      timeline, diaryText: rec ? (recDone ? (rec.goal === 'saju' ? rec.tgt.n + '에서 ' + (rec.need || 30) + '분. ' + EL[yong].ko + ' 기운 속에 오래 머물렀더니 숨겨진 사주가 열렸다.' : rec.tgt.n + '에서 15분. ' + sp.ko + ' 기운이 차오를수록 ' + sp.name + '가 통통해졌다.') : rec.tgt.n + '(으)로 가는 중. 조금만 더 가면 돼요.') : '',
+      diaryStats: rec ? rec.km + 'km' + (recDone ? (rec.goal === 'saju' ? ' · ' + (rec.need || 30) + '분 머묾 · 사주 열림' : ' · 15분 머묾 · ' + sp.ko + ' +' + Math.max(0, 100 - Math.round(base * 100)) + '%') : '') : '',
+      mapEl: { ko: EL[S.goal === 'saju' ? yong : spE].ko, c: EL[S.goal === 'saju' ? yong : spE].c }, lockList: ['글자별 역할(십신)', '성격·강점·약점', '일과 적성', '돈과 연애', '건강', '다가올 5년', '달별 흐름', '10년 대운', '띠 궁합'],
+      sajuOpen: !!S.sajuOpen, sajuLocked: !S.sajuOpen, sajuGoing: S.goal === 'saju', sajuAtTxt: S.sajuAt ? S.sajuAt.n + '에서 30분 머물러 열었어요' : '', lockBtn: S.goal === 'saju' ? '지도에서 이어가기' : sp.name + ' 데리고 ' + EL[yong].ko + ' 기운 찾아가기',
+      sj, pillars, countBars, bowl: BOWL[ds], dmName: HZ[ds] + '(' + STEM[ds][0] + ', ' + STEM[ds][1] + ' · ' + EL[dmE].ko + ')', tempTxt, balTxt,
       strongTxt: strong ? '내 편 기운이 넉넉한 편(신강)이라, 힘을 밖으로 쓰면 좋아요.' : '내 편 기운이 적은 편(신약)이라, 나를 채워 주는 기운이 힘이 돼요.',
       useRows, Y, yongName: Y.ko + ' ' + Y.hz, yongImg: img(yong, 1), habits,
       daeun, startAge, years: [yearLuck(ny), yearLuck(ny + 1)],
       birthLine: y + '년 ' + m + '월 ' + d + '일 · ' + (known ? S.time + ' (32분 보정)' : '시간 모름') + ' · ' + (male ? '남성' : '여성'),
-      toast: S.toast,
       tabs: TABS.map(t => ({ t: t[0], d: t[2], c: S.tab === t[1] ? sp.d : '#9AA0A7', fill: S.tab === t[1] ? sp.soft : 'none', fw: S.tab === t[1] ? 700 : 400, pick: go({ tab: t[1] }) }))
     };
   }
@@ -300,7 +372,7 @@ class Component {
 const comp = new Component({});
 comp.onState = (s) => {
   if (s.screen !== 'app') return;
-  const keep = { nick: s.nick, birth: s.birth, time: s.time, unknown: s.unknown, gender: s.gender, since: s.since, doneDay: s.doneDay };
+  const keep = { nick: s.nick, birth: s.birth, time: s.time, unknown: s.unknown, gender: s.gender, since: s.since, doneDay: s.doneDay, rec: s.rec, walkDay: s.walkDay, walk: s.walk, stay: s.stay, tgt: s.tgt, goal: s.goal, sajuOpen: s.sajuOpen, sajuAt: s.sajuAt };
   try { localStorage.setItem(STORE, JSON.stringify(keep)); } catch (e) {}
 };
 const root = document.getElementById('app');

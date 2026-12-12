@@ -72,7 +72,7 @@
       if (a.nodeType !== b.nodeType || a.nodeName !== b.nodeName) { live.replaceChild(b, a); continue; }
       if (a.nodeType === 3 || a.nodeType === 8) { if (a.nodeValue !== b.nodeValue) a.nodeValue = b.nodeValue; continue; }
       syncAttrs(a, b);
-      patch(a, b);
+      if (!a.hasAttribute('data-keep')) patch(a, b);
     }
   }
 
@@ -87,6 +87,7 @@
       const t = document.createElement('template');
       t.innerHTML = out.join('');
       patch(root, t.content);
+      if (comp.afterDraw) comp.afterDraw(root);
     };
     comp.setState = function (o) {
       Object.assign(this.state, typeof o === 'function' ? o(this.state) : o);
