@@ -49,14 +49,20 @@ class Component {
   useCityHall() { const pos = [37.5663, 126.9779]; this.setState({ pos, approx: true, geo: 'ok' }); this.loadPlaces(pos); }
   async loadPlaces(pos) {
     this.placesAt = pos;
+    const ticket = this.placesTicket = (this.placesTicket || 0) + 1;
+    const live = () => ticket === this.placesTicket;
     this.setState({ placesState: 'loading' });
     try {
-      let list;
-      try { list = await Geo.findPlaces(pos[0], pos[1], 1500); }
-      catch (e) { list = await Geo.findPlaces(pos[0], pos[1], 800); } // 서버가 붐비면 더 가벼운 반경으로 한 번 더
-      if (!list.some(p => p.e === this.goalE)) list = await Geo.findPlaces(pos[0], pos[1], 3500);
-      this.setState({ places: list, placesState: 'ok' });
-    } catch (e) { this.setState({ placesState: 'error' }); }
+      const gE = this.goalE;
+      let list = await Geo.findPlaces(pos[0], pos[1], 1500, { first: gE, onPartial: (v) => { if (live()) this.setState({ places: v }); } });
+      if (!live()) return;
+      if (!list.some(p => p.e === this.goalE)) {
+        this.setState({ places: list });
+        const far = await Geo.findPlaces(pos[0], pos[1], 3500, { only: [this.goalE] });
+        list = list.concat(far.filter(f => !list.some(p => p.n === f.n && p.e === f.e)));
+      }
+      if (live()) this.setState({ places: list, placesState: 'ok' });
+    } catch (e) { if (live()) this.setState({ placesState: (this.state.places || []).length ? 'ok' : 'error' }); }
   }
   resetWalk() { clearInterval(this.tm); this.releaseWake(); const fed = this.state.doneDay === todayKey(); this.setState({ goal: 'feed', walk: fed ? 'done' : 'idle', stay: fed ? 15 : 0, demo: false, demoPos: null, toast: '' }); }
   sajuWalk() { clearInterval(this.tm); this.setState({ goal: 'saju', walk: 'idle', stay: 0, tab: 'map', screen: 'app' }); if (this.state.pos && this.placesAt) setTimeout(() => { if (!(this.state.places || []).some(p => p.e === this.goalE)) this.loadPlaces(this.state.pos); }, 50); }
@@ -262,7 +268,7 @@ class Component {
     if (!me && S.geo === 'denied') sheet = Object.assign({}, none, { kicker: '위치 권한이 꺼져 있어요', title: '브라우저 설정에서 위치를 허용해 주세요', side: '', left: '허용하지 않으면 서울시청 기준으로 보여드려요', btn: '서울시청 기준으로 둘러보기', act: () => this.useCityHall() });
     else if (!me && S.geo === 'error') sheet = Object.assign({}, none, { kicker: '위치를 찾지 못했어요', title: '잠시 뒤 다시 시도해 주세요', side: '', btn: '서울시청 기준으로 둘러보기', act: () => this.useCityHall() });
     else if (!me) sheet = Object.assign({}, none, { kicker: '내 위치 확인 중', title: '위치 권한을 물어보면 허용해 주세요', side: '', left: '산책할 명소를 내 주변에서 찾아요' });
-    else if (S.placesState === 'loading' && !tgt) sheet = Object.assign({}, none, { kicker: '주변 기운 명소를 찾는 중', title: sp.ko + ' 기운이 있는 곳을 살펴보고 있어요', side: '' });
+    else if (S.placesState === 'loading' && !tgt) sheet = Object.assign({}, none, { kicker: '주변 기운 명소를 찾는 중', title: gEl.ko + ' 기운이 있는 곳을 살펴보고 있어요', left: '처음엔 10초쯤 걸릴 수 있어요', side: '' });
     else if (S.placesState === 'error' && !tgt) sheet = Object.assign({}, none, { kicker: '명소를 불러오지 못했어요', title: '잠시 뒤 다시 시도해 주세요', side: '', btn: '다시 찾기', act: () => this.loadPlaces(me) });
     else if (!tgt) sheet = Object.assign({}, none, { kicker: '근처 3.5km 안에는', title: gEl.ko + ' 기운 명소가 없어요', side: '', left: gEl.place + '을 찾아 조금 멀리 가 보세요', link: forSaju ? '돌아가기' : '', linkAct: forSaju ? () => this.resetWalk() : null });
     else if (S.walk === 'idle' && forSaju) sheet = Object.assign({}, none, { kicker: '상세 사주 열기 · 나에게 필요한 ' + gEl.ko + ' 기운', title: tgt.n, side: fmtD + ' · 걸어서 ' + walkMin + '분', left: '도착해서 30분 머물면 상세 사주가 열려요', right: '', btn: sp.name + ' 데리고 ' + gEl.ko + ' 기운 찾아가기', act: () => this.startWalk(), link: '그만두기', linkAct: () => this.resetWalk() });

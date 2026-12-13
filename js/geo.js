@@ -39,11 +39,11 @@ way["name"]["waterway"~"^(river|stream|canal)$"]${a}->.w;.w out tags geom(${bb})
   // 공개 Overpass 서버는 붐비면 502/504를 돌려준다 → 간격을 늘려 가며 다시 묻는다
   const ENDPOINT = 'https://overpass-api.de/api/interpreter';
   const wait = (ms) => new Promise(r => setTimeout(r, ms));
-  async function ask(q, tries = 3) {
+  async function ask(q, tries = 3, ms = 30000) {
     let last, delay = 1500;
     for (let i = 0; i < tries; i++) {
       try {
-        const ctl = new AbortController(), tm = setTimeout(() => ctl.abort(), 30000);
+        const ctl = new AbortController(), tm = setTimeout(() => ctl.abort(), ms);
         const res = await fetch(ENDPOINT, { method: 'POST', body: 'data=' + encodeURIComponent(q), headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, signal: ctl.signal });
         clearTimeout(tm);
         const txt = await res.text();
@@ -68,27 +68,76 @@ way["name"]["waterway"~"^(river|stream|canal)$"]${a}->.w;.w out tags geom(${bb})
     return best;
   }
 
-  async function findPlaces(lat, lng, r) {
-    const key = 'ohaeng-places:' + lat.toFixed(2) + ',' + lng.toFixed(2) + ':' + r;
-    try {
-      const c = JSON.parse(localStorage.getItem(key) || 'null');
-      if (c && Date.now() - c.t < 12 * 3600e3) return c.v;
-    } catch (e) {}
-    const data = await ask(query(lat, lng, r));
-    const me = [lat, lng], seen = {}, out = [];
+  function collect(items, me) {
+    const seen = {};
+    for (const it of items) {
+      const k = it.e + ':' + it.n, d = meters(me, [it.lat, it.lng]);
+      if (seen[k] && seen[k].d <= d) continue;
+      seen[k] = Object.assign({}, it, { d });
+    }
+    return Object.values(seen).sort((a, b) => a.d - b.d).slice(0, 80).map(({ n, e, lat, lng }) => ({ n, e, lat: +lat.toFixed(6), lng: +lng.toFixed(6) }));
+  }
+
+  // 1순위: Overpass (모양까지 받아 가장 가까운 지점을 고름). 붐비면 7초 만에 포기
+  async function fromOverpass(lat, lng, r) {
+    const data = await ask(query(lat, lng, r), 1, 7000);
+    const me = [lat, lng], items = [];
     for (const el of data.elements || []) {
       const t = el.tags || {}, e = classify(t);
       if (e < 0) continue;
       const p = nearestPoint(el, me);
       if (!p) continue;
-      const n = t['name:ko'] || t.name || (e === 4 ? '분수' : '전망대');
-      const k = e + ':' + n, d = meters(me, p);
-      if (seen[k] && seen[k].d <= d) continue;
-      seen[k] = { n, e, lat: +p[0].toFixed(6), lng: +p[1].toFixed(6), d };
+      items.push({ n: t['name:ko'] || t.name || (e === 4 ? '분수' : '전망대'), e, lat: p[0], lng: p[1] });
     }
-    for (const k in seen) out.push(seen[k]);
-    out.sort((a, b) => a.d - b.d);
-    const v = out.slice(0, 80).map(({ n, e, lat, lng }) => ({ n, e, lat, lng }));
+    return collect(items, me);
+  }
+
+  // 2순위: Nominatim 분류 검색 (영어 분류어 + 지도 범위 제한). 초당 1회 규칙을 지키려고 하나씩 묻는다
+  const PHRASES = [['park', 'garden', 'forest'], ['viewpoint'], ['place of worship', 'archaeological site'], ['castle', 'peak'], ['water', 'river', 'stream', 'fountain']];
+  async function nomi(q, lat, lng, r) {
+    const dy = r / 111000, dx = r / 88000;
+    const u = 'https://nominatim.openstreetmap.org/search?format=jsonv2&limit=40&bounded=1&extratags=1&accept-language=ko&viewbox=' +
+      [(lng - dx).toFixed(4), (lat + dy).toFixed(4), (lng + dx).toFixed(4), (lat - dy).toFixed(4)].join(',') + '&q=' + encodeURIComponent(q);
+    const ctl = new AbortController(), tm = setTimeout(() => ctl.abort(), 8000);
+    try { const res = await fetch(u, { signal: ctl.signal }); return res.ok ? await res.json() : []; }
+    catch (e) { return []; } finally { clearTimeout(tm); }
+  }
+  async function fromNominatim(lat, lng, r, order, onPartial) {
+    const me = [lat, lng], items = [];
+    let asked = 0, got = 0;
+    for (const e of order) {
+      for (const q of PHRASES[e]) {
+        if (asked++) await wait(1100);
+        const rows = await nomi(q, lat, lng, r);
+        got += rows.length ? 1 : 0;
+        for (const x of rows) {
+          const t = Object.assign({}, x.extratags || {}, { [x.category]: x.type });
+          const ee = classify(t);
+          if (ee < 0 || !x.name) continue;
+          items.push({ n: x.name, e: ee, lat: +x.lat, lng: +x.lon });
+        }
+      }
+      if (onPartial && items.length) onPartial(collect(items, me));
+    }
+    if (!got && !items.length) throw new Error('nominatim empty');
+    return collect(items, me);
+  }
+
+  // opts.first: 먼저 찾을 기운, opts.only: 이 기운들만, opts.onPartial: 찾는 대로 먼저 알려 줌
+  async function findPlaces(lat, lng, r, opts) {
+    opts = opts || {};
+    const only = opts.only || [0, 1, 2, 3, 4];
+    const key = 'ohaeng-places2:' + lat.toFixed(3) + ',' + lng.toFixed(3) + ':' + r + ':' + only.join('');
+    try {
+      const c = JSON.parse(localStorage.getItem(key) || 'null');
+      if (c && Date.now() - c.t < 12 * 3600e3) return c.v;
+    } catch (e) {}
+    let v;
+    try { v = (await fromOverpass(lat, lng, r)).filter(p => only.includes(p.e)); }
+    catch (e) {
+      const order = only.slice().sort((a, b) => (b === opts.first) - (a === opts.first));
+      v = await fromNominatim(lat, lng, r, order, opts.onPartial);
+    }
     try { localStorage.setItem(key, JSON.stringify({ t: Date.now(), v })); } catch (e) {}
     return v;
   }
